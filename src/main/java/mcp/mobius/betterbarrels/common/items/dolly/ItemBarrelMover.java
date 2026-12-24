@@ -12,12 +12,16 @@ import java.util.Set;
 import net.minecraft.block.Block;
 import net.minecraft.client.renderer.texture.IIconRegister;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityList;
+import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.item.EntityItem;
+import net.minecraft.entity.item.EntityTNTPrimed;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.potion.Potion;
 import net.minecraft.potion.PotionEffect;
 import net.minecraft.tileentity.TileEntity;
@@ -29,6 +33,7 @@ import net.minecraft.util.StatCollector;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -260,8 +265,18 @@ public class ItemBarrelMover extends Item {
             storedBlock = Block.getBlockFromName(nbtContainerStack.getString("Block"));
         }
         int blockMeta = nbtContainerStack.getInteger("Meta");
-        String TEClassName = nbtContainerStack.getString("TEClass");
         NBTTagCompound nbtContainer = nbtStack.getCompoundTag("Container").getCompoundTag("NBT");
+
+        // Same rules as picking up
+        TileEntity storedTile = storedBlock == null ? null : storedBlock.createTileEntity(world, blockMeta);
+        if (storedTile == null) return false;
+        if (!this.isTEMovable(storedTile) || !spawnsAreMovable(storedTile, nbtContainer)) {
+            // It can never be placed, so empty the dolly to keep it usable
+            nbtStack.removeTag("Container");
+            BarrelPacketHandler.sendLocalizedChat(player, LocalizedChat.DOLLY_BLACKLISTED);
+            return false;
+        }
+        String TEClassName = storedTile.getClass().getName();
 
         ForgeDirection targSide = ForgeDirection.getOrientation(side);
         // if (world.isBlockSolidOnSide(x, y, z, targSide)) {return false;}
@@ -597,6 +612,37 @@ public class ItemBarrelMover extends Item {
         return false;
     }
 
+    /** Always true for anything that isn't a spawner. */
+    private static boolean spawnsAreMovable(TileEntity te, NBTTagCompound nbt) {
+        if (!tileIsASpawner(te)) return true;
+        if (!isMovableSpawn(nbt.getString("EntityId")) || !ridersAreMovable(nbt.getCompoundTag("SpawnData")))
+            return false;
+
+        NBTTagList potentials = nbt.getTagList("SpawnPotentials", Constants.NBT.TAG_COMPOUND);
+        for (int i = 0; i < potentials.tagCount(); i++) {
+            NBTTagCompound potential = potentials.getCompoundTagAt(i);
+            if (!isMovableSpawn(potential.getString("Type"))
+                    || !ridersAreMovable(potential.getCompoundTag("Properties")))
+                return false;
+        }
+        return true;
+    }
+
+    private static boolean ridersAreMovable(NBTTagCompound entity) {
+        while (entity.hasKey("Riding", Constants.NBT.TAG_COMPOUND)) {
+            entity = entity.getCompoundTag("Riding");
+            if (!isMovableSpawn(entity.getString("id"))) return false;
+        }
+        return true;
+    }
+
+    /** Mobs and primed TNT, the only things spawners in the world hold. Unknown names never spawn, so they're fine. */
+    private static boolean isMovableSpawn(String entityName) {
+        if (entityName.equals("Minecart")) return false; // Old name, not in the entity list but still spawns one
+        Class<?> clazz = EntityList.stringToClassMapping.get(entityName);
+        return clazz == null || clazz == EntityTNTPrimed.class || EntityLiving.class.isAssignableFrom(clazz);
+    }
+
     private boolean isTileBlacklisted(Class clazz) {
         for (Class<? extends TileEntity> tileClass : BetterBarrels.BlacklistedTileEntityClasses) {
             if (clazz == tileClass) {
@@ -679,6 +725,8 @@ public class ItemBarrelMover extends Item {
         if (!this.pickupBetterStorageFix(containerTE)) return false;
 
         containerTE.writeToNBT(nbtContainer);
+
+        if (!spawnsAreMovable(containerTE, nbtContainer)) return false;
 
         nbtTarget.setString("Block", GameData.getBlockRegistry().getNameForObject(storedBlock));
         nbtTarget.setInteger("Meta", blockMeta);

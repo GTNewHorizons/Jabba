@@ -28,7 +28,8 @@ public enum LocalizedChat {
     HAMMER_STRUCTURAL,
     HAMMER_VOID,
     HAMMER_CREATIVE,
-    DOLLY_TOO_COMPLEX;
+    DOLLY_TOO_COMPLEX,
+    DOLLY_BLACKLISTED;
 
     public final String localizationKey;
 
