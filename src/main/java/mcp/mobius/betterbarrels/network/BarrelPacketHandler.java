@@ -20,6 +20,7 @@ import cpw.mods.fml.relauncher.Side;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import mcp.mobius.betterbarrels.BetterBarrels;
 import mcp.mobius.betterbarrels.common.LocalizedChat;
 
@@ -31,13 +32,10 @@ public enum BarrelPacketHandler {
 
     private BarrelPacketHandler() {
         this.channels = NetworkRegistry.INSTANCE.newChannel(BetterBarrels.modid, new BarrelCodec());
+        addServerHandlers();
         if (FMLCommonHandler.instance().getSide() == Side.CLIENT) {
             addClientHandlers();
-            // addServerHandlers();
-        } else {
-            // addServerHandlers();
         }
-
     }
 
     private void addClientHandlers() {
@@ -56,11 +54,17 @@ public enum BarrelPacketHandler {
         channel.pipeline().addAfter("LinkUpdate", "LocalizedChat", new Message0x09LocalizedChat());
     }
 
-    /*
-     * private void addServerHandlers() { FMLEmbeddedChannel channel = this.channels.get(Side.SERVER); String codec =
-     * channel.findChannelHandlerNameForType(BarrelCodec.class); channel.pipeline().addAfter(codec, "TERequest", new
-     * Message0x01TERequest()); }
-     */
+    private void addServerHandlers() {
+        FMLEmbeddedChannel channel = this.channels.get(Side.SERVER);
+        String codec = channel.findChannelHandlerNameForType(BarrelCodec.class);
+
+        // Barrel messages only go from the server to clients
+        channel.pipeline().addBefore(codec, "ServerHandler", new ChannelInboundHandlerAdapter() {
+
+            @Override
+            public void channelRead(ChannelHandlerContext ctx, Object msg) {}
+        });
+    }
 
     private class BarrelCodec extends FMLIndexedMessageToMessageCodec<IBarrelMessage> {
 
